@@ -8,13 +8,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 import android.window.BackEvent;
 import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -123,7 +123,12 @@ public final class MainActivity extends Activity {
             setContentView(Build.VERSION.SDK_INT >= 30 ? aboveNavigationBar(panel) : panel);
             if (hasPip(this)) panel.onLayout(this::updatePip);
         }
-        if (!watch) installExitButton();  // the panel's own way out, while home is ours
+        // Back in the panel: what leaving paused is asked for again, and the guard's strips come
+        // back with it.
+        if (Guard.enabled(this)) {
+            Guard.setPaused(this, false);
+            GuardOverlay.start(this);
+        }
         if (Build.VERSION.SDK_INT >= 30) installImmersiveInsetsListener();
         applyImmersiveMode();
         if (Build.VERSION.SDK_INT >= 34) followBackGestures();
@@ -246,6 +251,30 @@ public final class MainActivity extends Activity {
                 this::backUnseen);
     }
 
+    /**
+     * A shade pull starts at the very top, where the panel gets no touch because the status bar
+     * is in front there. The pull belongs to iOS, which draws its own notification centre from
+     * that edge, so nothing eats it; if the system shows its bars for it anyway, they are hidden
+     * again once the pull is over.
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && e.getY() < statusBarHeightPx() * 2) {
+            panel.postDelayed(this::applyImmersiveMode, 300);
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    /** The status bar's height; 0 where the window has no insets yet. */
+    private int statusBarHeightPx() {
+        WindowInsets i = getWindow().getDecorView().getRootWindowInsets();
+        if (i == null) return 0;
+        if (Build.VERSION.SDK_INT >= 30) {
+            return i.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
+        }
+        return i.getSystemWindowInsetTop();
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         // Before Android 13 back is a key (from 13 on, onCreate's callback has it), with nothing
@@ -260,9 +289,10 @@ public final class MainActivity extends Activity {
             case KeyEvent.KEYCODE_VOLUME_UP:
             case KeyEvent.KEYCODE_VOLUME_DOWN:
                 if (watch) { usage = 0; break; }  // the Digital Crown, below
-                // Only while the home press is ours: without the role a tap is iOS's volume, and
-                // three of them one after another must stay three steps of it.
-                if (homeRole) trackExit(e);
+                // Only while a home press is ours — the role's or the guard's: without either a
+                // tap is iOS's volume, and three of them one after another must stay three steps
+                // of it.
+                if (homeRole || Guard.active(this)) trackExit(e);
                 if (e.getRepeatCount() == 0 && (e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_UP))
                     volumeKey(e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP, e.getAction() == KeyEvent.ACTION_DOWN);
                 return true;
@@ -478,10 +508,12 @@ public final class MainActivity extends Activity {
         resumed = true;
         if (panel != null && !isInPictureInPictureMode()) openCameraLink();
         homeRole = HomeRole.isDefault(this);
-        refreshExitButton();  // the role may have been given or taken on the system's page
         updatePip();
         WindowBrightness.apply(this);
         applyImmersiveMode();
+        // Back in front after Android took the touch that started at the bottom edge: that touch
+        // was iOS's home swipe, and the panel gets it now instead of losing it to the system.
+        if (panel != null && panel.takenEdge() == PanelView.EDGE_BOTTOM) panel.replayHomeSwipe();
     }
 
     @Override
@@ -510,7 +542,6 @@ public final class MainActivity extends Activity {
     private long volumeDownTapAt;
     private boolean exitAsked;
     private boolean exiting;
-    private TextView exitButton;
     private boolean homeRole;  // whether the home press is ours now (refreshed in onResume)
 
     private void volumeKey(boolean up, boolean down) {
@@ -572,6 +603,10 @@ public final class MainActivity extends Activity {
     private void exit() {
         if (exiting) return;
         exiting = true;
+        // The guard exists to keep this panel in front; it must not drag it back now that the
+        // whole point is to hand the screen to Android's desktop.
+        Guard.setPaused(this, true);
+        GuardOverlay.stop(this);
         final boolean home = HomeRole.isDefault(this);
         panel.setStatus(getString(R.string.status_leaving), getString(R.string.status_leaving_detail));
         new Thread(() -> {
@@ -584,38 +619,6 @@ public final class MainActivity extends Activity {
                 finishAndRemoveTask();
             });
         }, "exit").start();
-    }
-
-    /**
-     * The panel's own way out: a chip in the corner, shown only while the home press is ours,
-     * which asks as the three taps do. Without the role the chip is not there, and volume down
-     * three times in a row stays three steps of iOS's volume.
-     */
-    private void installExitButton() {
-        float d = getResources().getDisplayMetrics().density;
-        exitButton = new TextView(this);
-        exitButton.setText(R.string.exit_button);
-        exitButton.setTextColor(0xFFFFFFFF);
-        exitButton.setTextSize(13);
-        exitButton.setGravity(Gravity.CENTER);
-        exitButton.setContentDescription(getString(R.string.exit_confirm_title));
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0x99000000);
-        pill.setCornerRadius(20 * d);
-        exitButton.setBackground(pill);
-        int across = Math.round(14 * d), down = Math.round(7 * d);
-        exitButton.setPadding(across, down, across, down);
-        exitButton.setOnClickListener(v -> askExit());
-        FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        layout.topMargin = layout.rightMargin = Math.round(12 * d);
-        ((FrameLayout) findViewById(android.R.id.content)).addView(exitButton, layout);
-        refreshExitButton();
-    }
-
-    private void refreshExitButton() {
-        if (exitButton != null) exitButton.setVisibility(homeRole ? View.VISIBLE : View.GONE);
     }
 
     @Override
