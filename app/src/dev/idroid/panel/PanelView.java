@@ -85,6 +85,13 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      */
     private final boolean watch;
     private final boolean mac;
+    /**
+     * The app is Android's home app: the phone is a phone running iOS, and the panel covers the
+     * whole screen (cropping the excess of a panel that is not this screen's shape) rather than
+     * sitting in it, so the black borders a launcher would show are not there. Off, the panel is
+     * what it always was: as large as fits, with the rest of the screen left black.
+     */
+    static volatile boolean desktopMode;
     private static final float WATCH_FILL = 0.70f;
     static final float WATCH_CORNER = 0.2f;
     private volatile float pixelScale;  // this screen's pixels for one of the panel's
@@ -385,10 +392,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 hostSize = 0;
             }
         }
-        // Cover: scale proportionally to cover the whole view (max), the excess cropped by the
-        // view's own edges, so the screen has no black borders. A watch keeps the fit: its case is
-        // cut around the panel, and a larger panel would spill out of it.
-        float w = (watch ? Math.min(width, height * aspect) : Math.max(width, height * aspect)), h;
+        // Cover: in desktop mode, scale proportionally to cover the whole view (max), the excess
+        // cropped by the view's own edges, so the screen has no black borders. Otherwise, and on a
+        // watch (its case is cut around the panel, and a larger panel would spill out of it), fit.
+        boolean cover = desktopMode && !watch;
+        float w = (cover ? Math.max(width, height * aspect) : Math.min(width, height * aspect)), h;
         if (watch) {
             w *= WATCH_FILL;
             if (panelWidth == 0) panelWidth = Device.WATCH.panelWidth;

@@ -508,12 +508,20 @@ public final class MainActivity extends Activity {
         resumed = true;
         if (panel != null && !isInPictureInPictureMode()) openCameraLink();
         homeRole = HomeRole.isDefault(this);
+        // Desktop mode is the role, nothing else: the phone covering its screen and taking the
+        // bottom gesture are what being the home app is for, not what launching iOS is.
+        PanelView.desktopMode = homeRole;
         updatePip();
         WindowBrightness.apply(this);
         applyImmersiveMode();
         // Back in front after Android took the touch that started at the bottom edge: that touch
         // was iOS's home swipe, and the panel gets it now instead of losing it to the system.
-        if (panel != null && panel.takenEdge() == PanelView.EDGE_BOTTOM) panel.replayHomeSwipe();
+        // Only as the home app: outside desktop mode a swipe from the bottom is Android's, as it
+        // always was.
+        if (panel != null) {
+            boolean fromBottom = panel.takenEdge() == PanelView.EDGE_BOTTOM;
+            if (fromBottom && homeRole) panel.replayHomeSwipe();
+        }
     }
 
     @Override
