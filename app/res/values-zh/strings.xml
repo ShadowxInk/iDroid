@@ -4,6 +4,8 @@
     <string name="status_first_boot_detail">大约需要一分钟，以后启动会更快。</string>
     <string name="status_failed">iOS 没有启动</string>
     <string name="status_failed_detail">日志在 files/ikernel.log</string>
+    <string name="status_leaving">正在退出 iOS</string>
+    <string name="status_leaving_detail">屏幕交回 Android 桌面。</string>
 
     <string name="setup_step">第 %1$d 步，共 %2$d 步</string>
     <string name="next">下一步</string>
@@ -150,6 +152,14 @@
     <string name="settings_title">设置</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_update">检查更新</string>
+    <string name="settings_home">桌面</string>
+    <string name="home_off">关闭：使用 Android 桌面</string>
+    <string name="home_on">iDroid 是当前桌面</string>
+    <string name="home_detail">在 iDroid 作为桌面期间，音量下键快速连点三下，或点右上角的「退出」，即退出 iOS，回到你选择的 Android 桌面；单点、连点两下仍是 iOS 的音量，双键同时按下仍是截屏。下拉 Android 状态栏再打开别的应用只是把屏幕换走，iOS 还在后台跑。</string>
+    <string name="exit_confirm_title">退出 iOS？</string>
+    <string name="exit_confirm_detail">屏幕交回 Android 桌面，iOS 会停止，直到再次启动。</string>
+    <string name="exit_confirm_leave">退出</string>
+    <string name="exit_button">退出</string>
     <string name="settings_device">设备</string>
     <string name="settings_device_current">当前运行</string>
     <string name="settings_device_switch">切换到 %1$s？</string>

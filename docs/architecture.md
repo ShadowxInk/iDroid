@@ -190,6 +190,23 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   edge is the one the panel saw the touch come down at before Android took it. The whole
   right edge is Android's for this, so an iOS app's own swipe from that edge (Safari's
   forward) does not reach it.
+- **Home role (`HomeRole.java`, `AndroidManifest.xml`'s `.HomeAlias`).** iDroid can be the
+  home app — what a home press and a swipe up from the bottom open — through an activity-alias
+  that starts disabled: a widget and the IPA installer open `MainActivity` by name, and a
+  component that handles HOME cannot also have that. The settings' home row offers it: the
+  alias is enabled just before the system's own role request and withdrawn again if the role
+  is not given, and the app re-enables it on launch, since an app update disables a disabled
+  alias's replacement and a granted role would otherwise be lost. The role does not put
+  Android's system bars away: its status bar and shade still come down over iOS, and tapping
+  a notification or another app there leaves iDroid, with iOS running on in the background.
+  What it buys is the gesture — a swipe up from the bottom is the launcher's rather than the
+  system navigation's, so it reaches iOS's home. The way out is volume down, three quick taps,
+  or the Exit chip the panel shows in its corner while the role is ours: both ask before they
+  leave, and without the role neither exists, so volume down three times in a row is still
+  three steps of iOS's volume. Both keys held together are still its screenshot (`#924`, which
+  no tap of one key reaches).
+  Android's own status bar still comes down over iOS: opening another app from the shade
+  leaves the screen with iOS running on, which is not a way out of iOS.
 - **Motion sensors (`MotionSensors.java`).** Android's accelerometer, gyroscope and
   magnetometer, each turned on while iOS wants it (CMMotionManager's updates, through the
   sensors' HID services in `backboardd`) at the rate it asks for; samples go over the panel

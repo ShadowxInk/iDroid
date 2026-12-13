@@ -3,13 +3,18 @@
 package dev.idroid.panel;
 
 import android.app.Activity;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.window.BackEvent;
 import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -92,6 +97,7 @@ public final class MainActivity extends Activity {
             });
         };
         Kernel.onEnd = end;
+        HomeRole.sync(this);      // a role given before an update: the alias offers again
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // The whole screen, under the system bars and around a camera cutout, as the
         // phone's own panel goes around its.
@@ -117,6 +123,7 @@ public final class MainActivity extends Activity {
             setContentView(Build.VERSION.SDK_INT >= 30 ? aboveNavigationBar(panel) : panel);
             if (hasPip(this)) panel.onLayout(this::updatePip);
         }
+        if (!watch) installExitButton();  // the panel's own way out, while home is ours
         if (Build.VERSION.SDK_INT >= 30) installImmersiveInsetsListener();
         applyImmersiveMode();
         if (Build.VERSION.SDK_INT >= 34) followBackGestures();
@@ -253,6 +260,9 @@ public final class MainActivity extends Activity {
             case KeyEvent.KEYCODE_VOLUME_UP:
             case KeyEvent.KEYCODE_VOLUME_DOWN:
                 if (watch) { usage = 0; break; }  // the Digital Crown, below
+                // Only while the home press is ours: without the role a tap is iOS's volume, and
+                // three of them one after another must stay three steps of it.
+                if (homeRole) trackExit(e);
                 if (e.getRepeatCount() == 0 && (e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_UP))
                     volumeKey(e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP, e.getAction() == KeyEvent.ACTION_DOWN);
                 return true;
@@ -467,6 +477,8 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         if (panel != null && !isInPictureInPictureMode()) openCameraLink();
+        homeRole = HomeRole.isDefault(this);
+        refreshExitButton();  // the role may have been given or taken on the system's page
         updatePip();
         WindowBrightness.apply(this);
         applyImmersiveMode();
@@ -488,6 +500,18 @@ public final class MainActivity extends Activity {
     // be the emergency slider) and the side button pressed; as either comes up, the side button
     // and volume up are let go, and nothing more is sent until both are up.
     private boolean volUpHeld, volDownHeld, chord, iosVolUp, iosVolDown;
+
+    // The way out, since a home press is iOS's when the role is ours: volume down, three quick
+    // taps. One tap, and two, are still iOS's volume (VolumeLink); both keys held together are
+    // the iPhone's screenshot, which no tap of this one reaches (#924).
+    private static final int EXIT_TAPS = 3;
+    private static final long EXIT_TAP_MS = 500;  // the longest between two of them
+    private int volumeDownTaps;
+    private long volumeDownTapAt;
+    private boolean exitAsked;
+    private boolean exiting;
+    private TextView exitButton;
+    private boolean homeRole;  // whether the home press is ours now (refreshed in onResume)
 
     private void volumeKey(boolean up, boolean down) {
         if (up) volUpHeld = down; else volDownHeld = down;
@@ -511,6 +535,87 @@ public final class MainActivity extends Activity {
         }
         link.key(up ? PanelLink.USAGE_VOLUME_UP : PanelLink.USAGE_VOLUME_DOWN, down);
         if (up) iosVolUp = down; else iosVolDown = down;
+    }
+
+    /**
+     * Volume down, three quick taps: the way out. The taps still reach iOS, as the phone's do
+     * (one, and two, are its volume); the third asks before it leaves.
+     */
+    private void trackExit(KeyEvent e) {
+        if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() != 0) return;
+        if (e.getKeyCode() != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            volumeDownTaps = 0;  // the count is volume down's alone
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        volumeDownTaps = now - volumeDownTapAt <= EXIT_TAP_MS ? volumeDownTaps + 1 : 1;
+        volumeDownTapAt = now;
+        if (volumeDownTaps < EXIT_TAPS) return;
+        volumeDownTaps = 0;
+        askExit();
+    }
+
+    /** The taps ask before they leave: the dialog's Leave runs {@link #exit()}. */
+    private void askExit() {
+        if (exiting || exitAsked || isFinishing()) return;
+        exitAsked = true;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.exit_confirm_title)
+                .setMessage(R.string.exit_confirm_detail)
+                .setPositiveButton(R.string.exit_confirm_leave, (dialog, which) -> exit())
+                .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener(dialog -> exitAsked = false)
+                .show();
+    }
+
+    /** Out of iOS: its processes end, and Android's home gets the screen back. */
+    private void exit() {
+        if (exiting) return;
+        exiting = true;
+        final boolean home = HomeRole.isDefault(this);
+        panel.setStatus(getString(R.string.status_leaving), getString(R.string.status_leaving_detail));
+        new Thread(() -> {
+            Kernel.shutdown();
+            runOnUiThread(() -> {
+                // Not the role request (HomeRole.ask): that asks for the role for iDroid, which is
+                // what a leave would be asking for a second time. The alias stops offering and the
+                // page opens where another home app is chosen.
+                if (home) HomeRole.release(this);
+                finishAndRemoveTask();
+            });
+        }, "exit").start();
+    }
+
+    /**
+     * The panel's own way out: a chip in the corner, shown only while the home press is ours,
+     * which asks as the three taps do. Without the role the chip is not there, and volume down
+     * three times in a row stays three steps of iOS's volume.
+     */
+    private void installExitButton() {
+        float d = getResources().getDisplayMetrics().density;
+        exitButton = new TextView(this);
+        exitButton.setText(R.string.exit_button);
+        exitButton.setTextColor(0xFFFFFFFF);
+        exitButton.setTextSize(13);
+        exitButton.setGravity(Gravity.CENTER);
+        exitButton.setContentDescription(getString(R.string.exit_confirm_title));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(0x99000000);
+        pill.setCornerRadius(20 * d);
+        exitButton.setBackground(pill);
+        int across = Math.round(14 * d), down = Math.round(7 * d);
+        exitButton.setPadding(across, down, across, down);
+        exitButton.setOnClickListener(v -> askExit());
+        FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        layout.topMargin = layout.rightMargin = Math.round(12 * d);
+        ((FrameLayout) findViewById(android.R.id.content)).addView(exitButton, layout);
+        refreshExitButton();
+    }
+
+    private void refreshExitButton() {
+        if (exitButton != null) exitButton.setVisibility(homeRole ? View.VISIBLE : View.GONE);
     }
 
     @Override

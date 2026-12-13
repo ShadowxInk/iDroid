@@ -99,6 +99,27 @@ GPU, give its tracking issue a 👍 or write in
 [Discussions](https://github.com/tiann/iDroid/discussions/categories/ideas), rather than opening
 an issue.
 
+## As the home app
+
+iDroid can be the home app (Settings → Home screen): a home press, or a swipe up from the
+bottom, opens iOS.
+
+It does not put Android's system bars away. The status bar and the shade still come down over
+iOS, and tapping a notification, or another app, there leaves iDroid — with iOS running on in
+the background, so that is a way out of the screen but not out of iOS.
+
+What the role buys is the gesture: the swipe up from the bottom belongs to the launcher rather
+than to Android's navigation, so it reaches iOS's home instead of opening the task switcher.
+Settings → Android navigation bar is the other way to that: the bar stays shown, and a swipe
+from the bottom edge reaches iOS with the bar in sight.
+
+The way out of iOS: volume down, three quick taps, or the Exit chip in the panel's corner
+(shown only while iDroid is the home app); the third tap asks before it leaves, and the chip
+asks the same question. Without the role, volume down three times in a row stays three steps
+of iOS's volume. Both volume keys held together are the screenshot chord (#924), which no tap
+of one key reaches. Leaving withdraws the home alias and opens the system page where another
+home app is chosen.
+
 ## The signing key
 
 The project's signing key stays private: any APK signed with it installs as an update over the

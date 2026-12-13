@@ -40,7 +40,7 @@ public final class SettingsActivity extends Activity {
     private TextView back, title;
     private LinearLayout body;
     private ScrollView scroll;
-    private TextView updateDetail, logsDetail;
+    private TextView updateDetail, homeDetail, logsDetail;
     private final BootDiagnostics diagnostics = new BootDiagnostics();
     private AlertDialog crashes;
 
@@ -55,6 +55,20 @@ public final class SettingsActivity extends Activity {
         super.onStop();
     }
     private boolean checking, collecting;
+    private boolean asked;  // the home row opened the system's page: come back to an answer
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Back from the system's home-app page: the role may be ours now, or the offer refused.
+        if (asked) {
+            asked = false;
+            if (!HomeRole.isDefault(this)) HomeRole.offer(this, false);
+        }
+        HomeRole.sync(this);
+        if (homeDetail != null)
+            homeDetail.setText(getString(HomeRole.isDefault(this) ? R.string.home_on : R.string.home_off));
+    }
 
     @Override
     protected void onActivityResult(int request, int result, android.content.Intent data) {
@@ -148,7 +162,7 @@ public final class SettingsActivity extends Activity {
 
     private void render() {
         body.removeAllViews();
-        updateDetail = logsDetail = null;
+        updateDetail = homeDetail = logsDetail = null;
         switch (page) {
             case MAIN: main(); break;
             case ABOUT: about(); break;
@@ -264,6 +278,15 @@ public final class SettingsActivity extends Activity {
                                 | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP));
             });
             row(guest, getString(R.string.clip_title), getString(R.string.clip_detail), v -> GuestClipboard.menu(this));
+        }
+        if (current.ios() && current != Device.WATCH) {
+            // The role the Home button and the swipe up go to (HomeRole): iDroid offers as a
+            // home app, and the system's own page is where it is given.
+            LinearLayout home = group(null);
+            homeDetail = row(home, getString(R.string.settings_home),
+                    getString(HomeRole.isDefault(this) ? R.string.home_on : R.string.home_off),
+                    v -> { asked = true; HomeRole.ask(this); });
+            ui.footer(home, getString(R.string.home_detail));
         }
         g = group(null);
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
